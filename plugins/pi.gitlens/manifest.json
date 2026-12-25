@@ -2,26 +2,26 @@
   "schemaVersion": 1,
   "id": "io.github.zhanxuan01qaq.gitlens-multirepo",
   "name": "Git Lens (Multi-repo)",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "description": "Multi-repository Git management in the work panel, no AI tools or networking.",
   "i18n": {
     "en": {
       "name": "Git Lens (Multi-repo)",
       "description": "Multi-repository Git management in the work panel, no AI tools or networking.",
-      "safetyNotes": "Git operations target a verified repository inside the current workspace, using argument arrays; no automatic workspace switching or network."
+      "safetyNotes": "Git operations target a verified repository inside the current workspace, using argument arrays; no automatic workspace switching or network. Renderer extension is a no-op module required by PI's whitelisted renderer RPC; only read-only gitSummary is exposed. Repository selection is stored only in plugin-owned local data."
     },
     "zh-CN": {
       "name": "Git 透镜（多仓库）",
       "description": "多仓库工作区 Git 管理，仓库选择、状态、历史、分支、差异和本地操作。",
-      "safetyNotes": "仅操作当前工作区内经过真实路径校验的仓库，不联网，不自动切换项目。"
+      "safetyNotes": "仅当前会话选中仓库的只读 Git 摘要；渲染扩展为空模块，用于 PI 白名单 RPC；不联网、不调用模型。绑定记录仅写入插件自有数据目录。原有 Git 面板仍保留用户显式本地操作。"
     }
   },
   "author": "zhanxuan01QAQ (based on PI-Desktop / vastsa)",
   "categories": [
     "developer-tools"
   ],
-  "changelog": "0.1.1: Theme-aware accessible repository listbox; independent per-conversation repository binding using active session and canonical workspace. 0.1.1: Replace native Windows repository select with an accessible, theme-aware in-document listbox. 0.1.0: MIT Git Lens 0.2.7 fork with bounded discovery and validated repository selector.",
-  "safetyNotes": "Git operations target a verified repository inside the current workspace, using argument arrays; no automatic workspace switching or network.",
+  "changelog": "0.1.2: Read-only session Git summary for Overview; one bounded shared status cache; persist selections in plugin-owned local data. 0.1.1: Theme-aware accessible repository listbox; independent per-conversation repository binding using active session and canonical workspace. 0.1.1: Replace native Windows repository select with an accessible, theme-aware in-document listbox. 0.1.0: MIT Git Lens 0.2.7 fork with bounded discovery and validated repository selector.",
+  "safetyNotes": "Git operations target a verified repository inside the current workspace, using argument arrays; no automatic workspace switching or network. Renderer extension is a no-op module required by PI's whitelisted renderer RPC; only read-only gitSummary is exposed. Repository selection is stored only in plugin-owned local data.",
   "main": "main.js",
   "contributes": {
     "views": [
@@ -97,13 +97,18 @@
     ]
   },
   "permissions": [
-    "ui.view"
+    "ui.view",
+    "renderer.extension"
   ],
   "engines": {
-    "piDesktop": ">=0.8.0"
+    "piDesktop": ">=0.25.0"
   },
   "activationEvents": [
     "onCommand:gitlens-multirepo.open",
     "onStartup"
+  ],
+  "renderer": "renderer/overview-bridge.mjs",
+  "rendererCallMethods": [
+    "gitSummary"
   ]
 }

@@ -230,29 +230,47 @@ async function stashListFor(root) {
 // panel git handlers
 // ---------------------------------------------------------------------------
 
-async function toolStatus(args) {
-  const { root, workspace } = await getRepoContext();
-  const gitArgs = ["status", "--porcelain=v1", "-b", "--untracked-files=all"];
-  const rel = args?.path ? requireRepoPath(args.path) : null;
-  if (rel) gitArgs.push("--", rel);
-  const status = parseStatusPorcelain(await runGit(root, gitArgs));
-  return {
-    ok: true,
-    repo: root,
-    workspace: workspace.path,
-    branch: status.branch,
-    upstream: status.upstream,
-    ahead: status.ahead,
-    behind: status.behind,
-    gone: status.gone,
-    staged: truncateEntries(status.staged).entries,
-    unstaged: truncateEntries(status.unstaged).entries,
-    untracked: truncateEntries(status.untracked).entries,
-    conflicts: status.conflicts,
-    truncated: status.staged.length + status.unstaged.length + status.untracked.length > MAX_TOOL_ENTRIES,
-  };
-}
 
+const statusCache=new Map();
+const STATUS_TTL=3000;
+async function cachedStatus(ctx,root,rel){
+ if(!ctx||!root||await repos.bound(ctx)!==root)throw Error("Repository changed. Refresh Git view.");
+ const key=JSON.stringify([ctx.key,root,rel||null]),existing=statusCache.get(key),now=Date.now();
+ if(existing&&(!existing.done||now-existing.at<STATUS_TTL))return existing.promise;
+ const entry={at:now,done:false};
+ entry.promise=(async()=>{
+  const result=await repos.current(ctx,root,ctx.key);
+  if((await readRepoContext())?.key!==ctx.key)throw Error("Conversation changed. Try again.");
+  const args=["status","--porcelain=v1","-b","--untracked-files=all"];
+  if(rel)args.push("--",rel);
+  const status=parseStatusPorcelain(await runGit(result.root,args));
+  if((await readRepoContext())?.key!==ctx.key||await repos.bound(ctx)!==root)throw Error("Conversation changed. Try again.");
+  const counts={staged:status.staged.length,unstaged:status.unstaged.length,untracked:status.untracked.length,conflicts:status.conflicts.length};
+  return {ok:true,repo:root,workspace:ctx.workspace.path,branch:status.branch,upstream:status.upstream,ahead:status.ahead,behind:status.behind,gone:status.gone,counts,staged:truncateEntries(status.staged).entries,unstaged:truncateEntries(status.unstaged).entries,untracked:truncateEntries(status.untracked).entries,conflicts:truncateEntries(status.conflicts).entries,truncated:counts.staged+counts.unstaged+counts.untracked>MAX_TOOL_ENTRIES};
+ })();
+ if(statusCache.size>=32)statusCache.delete(statusCache.keys().next().value);
+ statusCache.set(key,entry);
+ try{return await entry.promise;}catch(error){if(statusCache.get(key)===entry)statusCache.delete(key);throw error;}finally{entry.done=true;entry.at=Date.now();}
+}
+async function toolStatus(args){
+ const expected=operation.getStore(),ctx=await readRepoContext();
+ if(!ctx||ctx.key!==expected?.workspaceKey)throw Error("Conversation changed. Try again.");
+ const result=await cachedStatus(ctx,expected?.repoRoot,args?.path?requireRepoPath(args.path):null);
+ if((await readRepoContext())?.key!==ctx.key||await repos.bound(ctx)!==expected.repoRoot)throw Error("Repository changed. Refresh Git view.");
+ return result;
+}
+async function onRendererCall(method,args){
+ if(method!=="gitSummary")throw Error("Unsupported renderer method");
+ const ctx=await readRepoContext();
+ if(!ctx||ctx.sessionId!==args?.sessionId)return {state:"unavailable",sessionId:args?.sessionId};
+ const root=await repos.summarySelection(ctx);
+ if(!root)return {state:"unbound",sessionId:ctx.sessionId};
+ const status=await cachedStatus(ctx,root,null);
+ if((await readRepoContext())?.key!==ctx.key||await repos.bound(ctx)!==root)return {state:"unavailable",sessionId:ctx.sessionId};
+ const basename=require("node:path").basename(root), groups={};
+ for(const group of ["staged","unstaged","untracked","conflicts"])groups[group]={count:status.counts[group],files:status[group].slice(0,5).map(x=>({path:String(x.path||"").slice(0,300),code:group==="untracked"?"??":group==="conflicts"?"U":String(group==="staged"?x.x:x.y).trim()}))};
+ return {state:"ready",sessionId:ctx.sessionId,repo:basename,branch:status.branch||"HEAD",groups};
+}
 async function toolLog(args) {
   const { root } = await getRepoContext();
   const count = clampInt(args?.count, 1, 100, 20);
@@ -539,7 +557,7 @@ async function onPanelInvoke(channel,payload){
   if(latest?.key!==ctx?.key)throw Error("Workspace changed");
   return {ok:true,...result,state:panelState,appearance:await readAppearance()};
  }
- return operation.run(args,()=>dispatch(channel,args));
+ return operation.run(args,async()=>{try{return await dispatch(channel,args);}finally{if(channel==="git.commit"||(["git.branch","git.stash"].includes(channel)&&args.action&&args.action!=="list"))statusCache.clear();}});
 }
 async function dispatch(channel,args){
  switch(channel){
@@ -624,5 +642,6 @@ module.exports = {
   onLoad,
   onUnload,
   onPanelInvoke,
+  onRendererCall,
   __test: { readAppearance, flattenAppearance, appearanceBase },
 };

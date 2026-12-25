@@ -7,6 +7,8 @@ Forked from the MIT-licensed official Git Lens 0.2.7 source at vastsa/pi-desktop
 - All original Git Lens pages and explicit local actions remain, with selected-root and workspace validation. No Git initialization, networking, or project reassignment. Git metadata linked outside the workspace is rejected.
 - The repository selector follows PI's dark/light theme with an accessible custom listbox (mouse, arrows, Enter, Escape). Install the separate plugin ID io.github.zhanxuan01qaq.gitlens-multirepo; disable native Git Lens if you want a single entry.
 
+- Overview 0.4.9 may request the read-only gitSummary RPC while visible. GitLens shares one status snapshot with its own panel, and remembers explicit conversation bindings in its plugin-owned data directory. No model requests or network.
+
 ---
 
 # Git Lens

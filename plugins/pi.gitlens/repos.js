@@ -3,7 +3,17 @@ const fs = require("node:fs/promises");
 const path = require("node:path");
 const { resolveRepoRoot, runGit } = require("./git");
 const skip = new Set(["node_modules",".git",".svn",".hg","dist","build","target","out","tmp","temp","vendor","venv"]);
-const selected = new Map(), cache = new Map();
+const selected = new Map(), cache = new Map(), inspected = new Set();
+let bindingLoad, bindingWrite=Promise.resolve();
+async function loadBindings(){
+ if(!bindingLoad)bindingLoad=(async()=>{try{const p=await global.pi?.plugin?.getDataPath?.();if(typeof p!=="string")return;const file=path.join(p,"repo-bindings.json");const stat=await fs.stat(file);if(stat.size>128000)return;const values=JSON.parse(await fs.readFile(file,"utf8"));if(Array.isArray(values))for(const pair of values.slice(-100)){if(Array.isArray(pair)&&typeof pair[0]==="string"&&typeof pair[1]==="string"&&pair[0].length<2048&&pair[1].length<2048)selected.set(pair[0],pair[1]);}}catch{}})();
+ await bindingLoad;
+}
+async function saveBindings(){
+ const entries=[...selected.entries()].slice(-100);
+ bindingWrite=bindingWrite.catch(()=>{}).then(async()=>{const p=await global.pi?.plugin?.getDataPath?.();if(typeof p!=="string")return;await fs.mkdir(p,{recursive:true});const tmp=path.join(p,"repo-bindings.json.tmp");await fs.writeFile(tmp,JSON.stringify(entries),"utf8");await fs.rename(tmp,path.join(p,"repo-bindings.json"));});
+ await bindingWrite;
+}
 function key(p){return process.platform === "win32" ? p.toLowerCase() : p;}
 function inside(base,p){const r=path.relative(base,p);return !!p && !path.isAbsolute(r) && r!==".." && !r.startsWith(".."+path.sep);}
 async function dir(p){const real=await fs.realpath(p);if(!(await fs.stat(real)).isDirectory())throw Error("Not a directory");return real;}
@@ -63,6 +73,7 @@ async function discover(ctx,force){
  cache.set(ctx.workspaceRoot,{at:Date.now(),promise});try{return await promise;}catch(e){cache.delete(ctx.workspaceRoot);throw e;}
 }
 async function state(ctx,force=false){
+ await loadBindings();
  if(!ctx)return {workspace:null,workspaceKey:null,repoRoot:null,repos:[]};
  const repos=[...await discover(ctx,force)];let root=selected.get(ctx.key);
  if(root)try{root=await dir(root);if(!inside(ctx.base,root))root=null;}catch{root=null;}
@@ -70,11 +81,14 @@ async function state(ctx,force=false){
  if(root){if(!repos.includes(root))repos.push(root);selected.set(ctx.key,root);}
  return {workspace:ctx.workspace,workspaceKey:ctx.key,repoRoot:root||null,repos};
 }
-async function select(ctx,candidate){const root=await validate(ctx,candidate);if(selected.size>=50)selected.delete(selected.keys().next().value);selected.set(ctx.key,root);return state(ctx);}
+async function select(ctx,candidate){await loadBindings();const root=await validate(ctx,candidate);if(selected.size>=100)selected.delete(selected.keys().next().value);selected.set(ctx.key,root);await saveBindings();return state(ctx);}
+async function bound(ctx){await loadBindings();return ctx?selected.get(ctx.key)||null:null;}
+async function summarySelection(ctx){if(!ctx)return null;let root=await bound(ctx);if(root)return root;if(inspected.has(ctx.key))return null;if(inspected.size>=100)inspected.delete(inspected.values().next().value);inspected.add(ctx.key);return (await state(ctx)).repoRoot;}
 async function current(ctx,expectedRoot,expectedWorkspace){
+ await loadBindings();
  if(!ctx||ctx.key!==expectedWorkspace||selected.get(ctx.key)!==expectedRoot||!expectedRoot)throw Error("Repository or workspace changed. Refresh Git view.");
  const root=await validate(ctx,expectedRoot);
  if(root!==expectedRoot||selected.get(ctx.key)!==expectedRoot)throw Error("Repository changed. Refresh Git view.");
  return {workspace:ctx.workspace,root};
 }
-module.exports={context,validate,discover,state,select,current,inside};
+module.exports={context,validate,discover,state,select,current,inside,bound,summarySelection};

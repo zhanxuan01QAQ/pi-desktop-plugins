@@ -146,8 +146,10 @@ function parseStatusPorcelain(output) {
     const isConflict = /^(DD|AU|UD|UA|DU|AA|UU)$/.test(code) || x === "U" || y === "U";
     if (isConflict) result.conflicts.push(entry);
     else if (y === "?") result.untracked.push(entry);
-    else if (x !== " " && x !== "?") result.staged.push(entry);
-    else if (y !== " ") result.unstaged.push(entry);
+    else {
+      if (x !== " " && x !== "?") result.staged.push(entry);
+      if (y !== " ") result.unstaged.push(entry);
+    }
   }
   return result;
 }
