@@ -172,6 +172,8 @@ let locale = "en";
 let currentView = "overview";
 let repoRoot = null;
 let workspace = null;
+let workspaceKey=null, repoChoices=[], repoBusy=false, stateBusy=false;
+const pending=new Set();
 let initialPanelState = null;
 let historyCache = null;
 let diffCache = null;
@@ -203,13 +205,11 @@ function setLocale(next) {
   }
 }
 
-function bridge(channel, payload) {
-  return window.pluginBridge.invoke(channel, payload || {}).then((result) => {
-    if (result && typeof result === "object" && result.ok === false) {
-      throw new Error(result.error || t.operationFailed);
-    }
-    return result;
-  });
+function bridge(channel,payload){
+  const bound=channel.startsWith("git.")&&!["git.state","git.select"].includes(channel);
+  const request=window.pluginBridge.invoke(channel,bound?{...(payload||{}),repoRoot,workspaceKey}:payload||{}).then(result=>{if(result&&result.ok===false)throw new Error(result.error||t.operationFailed);return result;});
+  if(bound){pending.add(request);request.then(()=>pending.delete(request),()=>pending.delete(request));}
+  return request;
 }
 
 function toast(message, kind) {
@@ -881,7 +881,7 @@ function refreshButton() {
 
 function renderCurrentView() {
   const showBannerMessage = () => {
-    if (!repoRoot) showBanner(workspace ? t.noRepo : t.noWorkspace);
+    if (!repoRoot) showBanner(workspace ? (locale.startsWith("zh") ? "请选择工作区内的 Git 仓库" : "Choose a Git repository within this workspace") : t.noWorkspace);
     else showBanner(null);
   };
   showBannerMessage();
@@ -889,7 +889,7 @@ function renderCurrentView() {
   closeSheet(view);
   view.textContent = "";
   if (!repoRoot) {
-    view.appendChild(emptyState(workspace ? t.noRepo : t.noWorkspace));
+    view.appendChild(emptyState(workspace ? (locale.startsWith("zh") ? "请选择工作区内的 Git 仓库" : "Choose a Git repository within this workspace") : t.noWorkspace));
     return;
   }
   const renderers = {
@@ -943,19 +943,53 @@ function applyHostAppearance(appearance) {
   if (adapter && typeof adapter.apply === "function") adapter.apply(appearance);
 }
 
-async function syncHostState() {
-  const state = await bridge("git.state");
-  const repoChanged = repoRoot !== state.repoRoot;
-  repoRoot = state.repoRoot;
-  workspace = state.workspace;
-  applyHostAppearance(state.appearance);
-  const switched = applyRequestedState(state.state);
-  if (repoChanged && !switched) renderCurrentView();
-  if (repoChanged || switched) updateStatus();
+function rememberKey(key){return "multirepo.selection."+key;}
+function repoPicker(){
+ const select=$("repository-select"); if(!select)return;
+ const zh=locale.startsWith("zh");
+ const signature=JSON.stringify([workspaceKey,repoChoices,repoRoot,zh]);
+ if(select.dataset.signature!==signature){select.dataset.signature=signature;select.replaceChildren();
+ const none=el("option","",zh?"选择 Git 仓库":"Choose repository");none.value="";none.disabled=true;select.append(none);
+ for(const root of repoChoices){const normalized=root.replaceAll("\\","/");const label=normalized.split("/").filter(Boolean).pop()||root;const opt=el("option","",label);opt.value=root;opt.title=root;select.append(opt);}
+ select.value=repoRoot||"";}else if(select.value!==(repoRoot||"")&&!repoBusy)select.value=repoRoot||"";
+ select.disabled=repoBusy||!workspaceKey;
+ $("repository-scan").disabled=repoBusy||!workspaceKey;$("repository-manual").disabled=repoBusy||!workspaceKey;
+ $("repository-scan").title=zh?"重新扫描仓库":"Rescan repositories";$("repository-manual").title=zh?"输入仓库路径":"Enter repository path";
+ $("repository-path").placeholder=zh?"相对工作区路径或绝对路径":"Workspace-relative or absolute path";
+ $("repository-apply").textContent=zh?"选择":"Select";
 }
-
+function lockUI(locked){repoBusy=locked;document.querySelector(".content").inert=locked;$("nav").inert=locked;repoPicker();}
+async function applyRepoState(state,restore=false){
+ const changedWorkspace=workspaceKey!==state.workspaceKey;
+ if(restore&&changedWorkspace&&state.workspaceKey){
+  try{const saved=localStorage.getItem(rememberKey(state.workspaceKey));if(saved&&saved!==state.repoRoot)state=await bridge("git.select",{path:saved,workspaceKey:state.workspaceKey});}catch{}
+ }
+ const changed=repoRoot!==state.repoRoot||changedWorkspace;
+ if(changed){await Promise.allSettled([...pending]);historyCache=null;diffCache=null;blameCache=null;for(const section of document.querySelectorAll(".view"))section.replaceChildren();}
+ repoRoot=state.repoRoot;workspace=state.workspace;workspaceKey=state.workspaceKey;repoChoices=state.repos||[];repoPicker();
+ applyHostAppearance(state.appearance);const switched=applyRequestedState(state.state);
+ if(changed&&!switched)renderCurrentView();if(changed||switched)updateStatus();
+ return changed||switched;
+}
+async function selectRepo(candidate){
+ if(!candidate||repoBusy)return;
+ if(stateBusy){setTimeout(()=>selectRepo(candidate),80);return;}lockUI(true);
+ try{await Promise.allSettled([...pending]);const state=await bridge("git.select",{path:candidate,workspaceKey});await applyRepoState(state);try{localStorage.setItem(rememberKey(workspaceKey),repoRoot);}catch{} $("repository-path-row").hidden=true;}
+ catch(error){toast(error.message||String(error),"error");}finally{lockUI(false);}
+}
+async function syncHostState(refresh=false){
+ if(repoBusy||stateBusy)return;stateBusy=true;
+ try{const state=await bridge("git.state",{refresh});if(workspaceKey!==state.workspaceKey)lockUI(true);await applyRepoState(state,true);if(refresh){updateStatus();renderCurrentView();}}
+ finally{stateBusy=false;if(repoBusy)lockUI(false);}
+}
 async function init() {
   setLocale(document.documentElement.lang || document.documentElement.dataset.lang);
+  $("repository-select").addEventListener("change",e=>selectRepo(e.target.value));
+  $("repository-manual").addEventListener("click",()=>{$("repository-path-row").hidden=!$("repository-path-row").hidden;if(!$("repository-path-row").hidden)$("repository-path").focus();});
+  $("repository-apply").addEventListener("click",()=>selectRepo($("repository-path").value.trim()));
+  $("repository-path").addEventListener("keydown",e=>{if(e.key==="Enter")selectRepo(e.target.value.trim());});
+  $("repository-scan").addEventListener("click",()=>syncHostState(true).catch(e=>toast(e.message,"error")));
+  repoPicker();
   buildNav();
   const refresh = $("refreshAll");
   if (refresh) {
@@ -1008,17 +1042,17 @@ function updateStatus() {
   if (!repo || !branch) return;
   if (!repoRoot) {
     branch.textContent = workspace ? workspace.name : "—";
-    repo.textContent = workspace ? t.noRepo : t.noWorkspace;
+    repo.textContent = workspace ? (locale.startsWith("zh") ? "请选择工作区内的 Git 仓库" : "Choose a Git repository within this workspace") : t.noWorkspace;
     repo.title = "";
     return;
   }
   branch.textContent = "…";
-  repo.textContent = workspace ? workspace.name : "";
+  repo.textContent = repoRoot.replaceAll("\\","/").split("/").pop();
   repo.title = repoRoot || "";
   bridge("git.status").then((status) => {
     branch.textContent = status.branch || "HEAD";
     const bits = [];
-    if (workspace?.name) bits.push(workspace.name);
+    if (repoRoot) bits.push(repoRoot.replaceAll("\\","/").split("/").pop());
     if (status.upstream) bits.push(status.upstream);
     if (status.ahead) bits.push(`↑${status.ahead}`);
     if (status.behind) bits.push(`↓${status.behind}`);

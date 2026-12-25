@@ -26,6 +26,8 @@ const LOG_FORMAT = [
 ].join("%x1f") + "%x1e";
 
 function runGit(repoRoot, args, options = {}) {
+  const env = {...process.env};
+  for(const k of Object.keys(env)){if(/^GIT_(DIR|WORK_TREE|COMMON_DIR|INDEX_FILE|OBJECT_DIRECTORY|ALTERNATE_OBJECT_DIRECTORIES|CEILING_DIRECTORIES|CONFIG.*)$/i.test(k))delete env[k];}
   return new Promise((resolve, reject) => {
     execFile(
       GIT,
@@ -35,7 +37,7 @@ function runGit(repoRoot, args, options = {}) {
         timeout: options.timeoutMs || DEFAULT_TIMEOUT_MS,
         windowsHide: true,
         env: {
-          ...process.env,
+          ...env,
           GIT_TERMINAL_PROMPT: "0",
           GIT_PAGER: "cat",
           GIT_OPTIONAL_LOCKS: "0",

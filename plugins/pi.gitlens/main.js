@@ -3,9 +3,9 @@
 /**
  * Git Lens — PI-Desktop plugin entry.
  *
- * Plugin id : pi.gitlens
- * Commands  : gitlens.open / gitlens.openHistory / gitlens.openChanges /
- *             gitlens.openBranches / gitlens.openBlame
+ * Plugin id : io.github.zhanxuan01qaq.gitlens-multirepo
+ * Commands  : gitlens-multirepo.open / gitlens-multirepo.openHistory / gitlens-multirepo.openChanges /
+ *             gitlens-multirepo.openBranches / gitlens-multirepo.openBlame
  * Panel channels: git.state / git.status / git.log / git.show / git.diff /
  *             git.blame / git.branch / git.commit / git.stash
  *
@@ -38,6 +38,9 @@ const {
   parseStashList,
 } = require("./git");
 
+const repos = require("./repos");
+const {AsyncLocalStorage}=require("node:async_hooks");
+const operation=new AsyncLocalStorage();
 const VIEWS = ["overview", "history", "diff", "branches", "blame"];
 const MAX_TOOL_PATCH_CHARS = 120_000;
 const MAX_TOOL_ENTRIES = 1_000;
@@ -186,24 +189,9 @@ function requireBranchName(value) {
   return name;
 }
 
-async function getRepoContext() {
-  const workspace = await pi.workspace.get();
-  if (!workspace || !workspace.path) {
-    throw fail(
-      "NOT_FOUND",
-      "No project is open. Open a project folder first, then retry.",
-    );
-  }
-  let root;
-  try {
-    root = await resolveRepoRoot(workspace.path);
-  } catch (error) {
-    throw fail("INTERNAL", `Failed to inspect git repository at ${workspace.path}: ${error.message}`);
-  }
-  if (!root) {
-    throw fail("NOT_FOUND", `Not a git repository: ${workspace.path}`);
-  }
-  return { workspace, root };
+async function getRepoContext(){
+ const expected=operation.getStore();
+ return repos.current(await repos.context(await pi.workspace.get()),expected?.repoRoot,expected?.workspaceKey);
 }
 
 function mergeCounts(nameStatus, numstat) {
@@ -529,19 +517,20 @@ async function openPanelView(view, extra = {}) {
 // panel bridge (onPanelInvoke)
 // ---------------------------------------------------------------------------
 
-async function onPanelInvoke(channel, payload) {
-  const args = payload || {};
-  switch (channel) {
-    case "git.state": {
-      const context = await getRepoContext().catch(() => null);
-      return {
-        ok: true,
-        state: panelState,
-        workspace: context ? { path: context.workspace.path, name: context.workspace.name } : null,
-        repoRoot: context ? context.root : null,
-        appearance: await readAppearance(),
-      };
-    }
+async function onPanelInvoke(channel,payload){
+ const args=payload||{};
+ if(channel==="git.state"||channel==="git.select"){
+  const ctx=await repos.context(await pi.workspace.get());
+  if(channel==="git.select"&&(!ctx||ctx.key!==args.workspaceKey))throw Error("Workspace changed");
+  const result=channel==="git.select"?await repos.select(ctx,args.path):await repos.state(ctx,args.refresh===true);
+  const latest=await repos.context(await pi.workspace.get());
+  if(latest?.key!==ctx?.key)throw Error("Workspace changed");
+  return {ok:true,...result,state:panelState,appearance:await readAppearance()};
+ }
+ return operation.run(args,()=>dispatch(channel,args));
+}
+async function dispatch(channel,args){
+ switch(channel){
     case "app.getAppearance":
       return readAppearance();
     case "git.status":
@@ -573,31 +562,31 @@ async function registerCommands() {
   const zh = isZhLocale(await hostLocale());
   const title = (en, cn) => (zh ? cn : en);
   await pi.commands.register({
-    id: "gitlens.open",
+    id: "gitlens-multirepo.open",
     title: title("Git Lens: Open", "Git Lens：打开"),
     keywords: ["git", "lens", "gitlens", "版本", "历史", "分支", "提交"],
     run: () => openPanelView("overview"),
   });
   await pi.commands.register({
-    id: "gitlens.openHistory",
+    id: "gitlens-multirepo.openHistory",
     title: title("Git Lens: Open History", "Git Lens：打开历史"),
     keywords: ["git", "history", "log", "提交历史"],
     run: () => openPanelView("history"),
   });
   await pi.commands.register({
-    id: "gitlens.openChanges",
+    id: "gitlens-multirepo.openChanges",
     title: title("Git Lens: Open Changes", "Git Lens：打开改动"),
     keywords: ["git", "diff", "changes", "改动", "差异"],
     run: () => openPanelView("diff"),
   });
   await pi.commands.register({
-    id: "gitlens.openBranches",
+    id: "gitlens-multirepo.openBranches",
     title: title("Git Lens: Open Branches", "Git Lens：打开分支"),
     keywords: ["git", "branch", "分支"],
     run: () => openPanelView("branches"),
   });
   await pi.commands.register({
-    id: "gitlens.openBlame",
+    id: "gitlens-multirepo.openBlame",
     title: title("Git Lens: Open Blame", "Git Lens：打开追溯"),
     keywords: ["git", "blame", "逐行"],
     run: () => openPanelView("blame"),
@@ -610,11 +599,11 @@ async function onLoad() {
 
 async function onUnload() {
   const commands = [
-    "gitlens.open",
-    "gitlens.openHistory",
-    "gitlens.openChanges",
-    "gitlens.openBranches",
-    "gitlens.openBlame",
+    "gitlens-multirepo.open",
+    "gitlens-multirepo.openHistory",
+    "gitlens-multirepo.openChanges",
+    "gitlens-multirepo.openBranches",
+    "gitlens-multirepo.openBlame",
   ];
   await Promise.all(commands.map((id) => pi.commands.unregister(id).catch(() => {})));
 }

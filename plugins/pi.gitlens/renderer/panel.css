@@ -837,3 +837,5 @@ label {
     transition-duration: 0.001ms !important;
   }
 }
+
+.repository-picker{display:flex;gap:6px;align-items:center;flex-wrap:wrap;padding:3px 0 7px}.repository-picker select,.repository-picker input,.repository-picker button{color:inherit;background:var(--ds-bg-surface,transparent);border:1px solid var(--ds-border,#8886);padding:5px 7px;border-radius:6px;min-width:0}.repository-picker select{flex:1 1 110px}.repository-picker button{cursor:pointer}#repository-path-row{width:100%;display:flex;gap:5px}#repository-path-row[hidden]{display:none}#repository-path{flex:1}

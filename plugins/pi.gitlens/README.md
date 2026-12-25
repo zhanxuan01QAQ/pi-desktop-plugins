@@ -1,3 +1,14 @@
+# Git Lens Multi-repository
+
+Forked from the MIT-licensed official Git Lens 0.2.7 source at vastsa/pi-desktop-plugins commit f7440cc4b31c1c6addf235d748800bffeeeb1473. See LICENSE.
+
+- Open a parent project and choose a detected Git repository from the dropdown; the parent itself and one level of child directories are scanned (100 entries max, excluded dependency/build/temporary directories).
+- Use … for a manual repository root inside the current project and ↻ to rescan. Last explicit choice is remembered for each workspace by the work panel.
+- All original Git Lens pages and explicit local actions remain, with selected-root and workspace validation. No Git initialization, networking, or project reassignment. Git metadata linked outside the workspace is rejected.
+- Install the separate plugin ID io.github.zhanxuan01qaq.gitlens-multirepo; disable native Git Lens if you want a single entry.
+
+---
+
 # Git Lens
 
 A [GitLens](https://www.gitkraken.com/gitlens)-inspired local Git management

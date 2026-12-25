@@ -11,7 +11,7 @@
     <meta name="pi-plugin-chrome" content="v3" />
     <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' file:; style-src 'self' file: 'unsafe-inline'; img-src 'self' file: data:; font-src 'self' file:; connect-src 'none';" />
     <title>Git Lens</title>
-    <script>window.__APPEARANCE_CACHE_KEY = "pi.gitlens.appearance.v1";</script>
+    <script>window.__APPEARANCE_CACHE_KEY = "io.github.zhanxuan01qaq.gitlens-multirepo.appearance.v1";</script>
     <script src="./appearance-boot.js"></script>
     <link rel="stylesheet" href="panel.css" />
     <link rel="stylesheet" href="panel-polish.css" />
@@ -24,7 +24,7 @@
           <span class="status-meta" id="repoChip"></span>
           <button type="button" class="icon-button" id="refreshAll" aria-label="Refresh"></button>
         </div>
-        <nav class="segmented" id="nav" role="tablist" aria-label="Git Lens views"></nav>
+        <div id="repository-picker" class="repository-picker"><select id="repository-select" aria-label="Repository"></select><button id="repository-scan" type="button" title="Refresh repositories">↻</button><button id="repository-manual" type="button" title="Choose path">…</button><div id="repository-path-row" hidden><input id="repository-path" placeholder="Repository path"/><button id="repository-apply" type="button">OK</button></div></div><nav class="segmented" id="nav" role="tablist" aria-label="Git Lens views"></nav>
       </header>
       <div class="banner" id="banner" hidden></div>
       <main class="content">
