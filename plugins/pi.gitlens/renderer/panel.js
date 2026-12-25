@@ -943,18 +943,89 @@ function applyHostAppearance(appearance) {
   if (adapter && typeof adapter.apply === "function") adapter.apply(appearance);
 }
 
-function rememberKey(key){return "multirepo.selection."+key;}
+function rememberKey(key){return "multirepo.session.selection.v2."+key;}
+
+let repoActiveIndex=-1;
+function repoLabel(root){
+  if(!root)return locale.startsWith("zh")?"选择 Git 仓库":"Choose repository";
+  const normalized=root.replaceAll("\\","/");
+  const base=(workspace?.path||"").replaceAll("\\","/").replace(/\/$/,"");
+  if(base&&normalized.toLowerCase().startsWith(base.toLowerCase()+"/"))return normalized.slice(base.length+1);
+  return normalized.split("/").filter(Boolean).pop()||root;
+}
+function repoClose(focus=false){
+  const button=$("repository-select"), list=$("repository-options");
+  if(list.hidden)return;
+  list.hidden=true;button.setAttribute("aria-expanded","false");
+  list.removeAttribute("aria-activedescendant");repoActiveIndex=-1;
+  if(focus&&!button.disabled)button.focus();
+}
+function repoHighlight(index){
+  const list=$("repository-options"), options=[...list.querySelectorAll('[role="option"]')];
+  if(!options.length)return;
+  repoActiveIndex=Math.max(0,Math.min(index,options.length-1));
+  for(let i=0;i<options.length;i++)options[i].dataset.active=String(i===repoActiveIndex);
+  const active=options[repoActiveIndex];list.setAttribute("aria-activedescendant",active.id);
+  active.scrollIntoView({block:"nearest"});
+}
+function repoOpen(){
+  const button=$("repository-select"),list=$("repository-options");
+  if(button.disabled||!repoChoices.length)return;
+  list.hidden=false;button.setAttribute("aria-expanded","true");
+  list.focus();repoHighlight(Math.max(0,repoChoices.indexOf(repoRoot)));
+}
+function repoChoose(index){
+  const candidate=repoChoices[index];
+  if(!candidate)return;
+  repoClose(true);
+  if(candidate!==repoRoot)selectRepo(candidate);
+}
+function initRepoPicker(){
+  const button=$("repository-select"),list=$("repository-options"),combo=$("repository-combo");
+  button.addEventListener("click",()=>list.hidden?repoOpen():repoClose(true));
+  button.addEventListener("keydown",event=>{
+    if(event.key==="ArrowDown"||event.key==="ArrowUp"){event.preventDefault();repoOpen();}
+  });
+  list.addEventListener("keydown",event=>{
+    const k=event.key;
+    if(k==="Escape"){event.preventDefault();repoClose(true);}
+    else if(k==="Tab"){repoClose(true);}
+    else if(["ArrowDown","ArrowUp","Home","End","Enter"," "].includes(k)){
+      event.preventDefault();
+      if(k==="Enter"||k===" ")repoChoose(repoActiveIndex);
+      else repoHighlight(k==="Home"?0:k==="End"?repoChoices.length-1:repoActiveIndex+(k==="ArrowDown"?1:-1));
+    }
+  });
+  list.addEventListener("click",event=>{
+    const option=event.target.closest('[role="option"]');
+    if(option&&list.contains(option))repoChoose(Number(option.dataset.index));
+  });
+  document.addEventListener("pointerdown",event=>{if(!combo.contains(event.target))repoClose();});
+  document.addEventListener("focusin",event=>{if(!combo.contains(event.target))repoClose();});
+}
 function repoPicker(){
- const select=$("repository-select"); if(!select)return;
- const zh=locale.startsWith("zh");
+ const button=$("repository-select"), list=$("repository-options"); if(!button||!list)return;
+ const zh=locale.startsWith("zh"), label=repoLabel(repoRoot);
  const signature=JSON.stringify([workspaceKey,repoChoices,repoRoot,zh]);
- if(select.dataset.signature!==signature){select.dataset.signature=signature;select.replaceChildren();
- const none=el("option","",zh?"选择 Git 仓库":"Choose repository");none.value="";none.disabled=true;select.append(none);
- for(const root of repoChoices){const normalized=root.replaceAll("\\","/");const label=normalized.split("/").filter(Boolean).pop()||root;const opt=el("option","",label);opt.value=root;opt.title=root;select.append(opt);}
- select.value=repoRoot||"";}else if(select.value!==(repoRoot||"")&&!repoBusy)select.value=repoRoot||"";
- select.disabled=repoBusy||!workspaceKey;
+ if(button.dataset.signature!==signature){
+  repoClose();button.dataset.signature=signature;list.replaceChildren();
+  $("repository-label").textContent=label;button.title=repoRoot||label;
+  button.setAttribute("aria-label",(zh?"Git 仓库：":"Git repository: ")+label);
+  list.setAttribute("aria-label",zh?"可用仓库":"Available repositories");
+  repoChoices.forEach((root,index)=>{
+    const option=el("div","repository-option");option.id="repository-option-"+index;
+    option.setAttribute("role","option");option.setAttribute("aria-selected",String(root===repoRoot));
+    option.dataset.index=String(index);option.title=root;
+    option.appendChild(el("span","repository-option-label",repoLabel(root)));
+    if(root===repoRoot)option.appendChild(el("span","repository-option-check","✓"));
+    list.appendChild(option);
+  });
+ }
+ button.disabled=repoBusy||!workspaceKey||!repoChoices.length;
+ if(button.disabled)repoClose();
  $("repository-scan").disabled=repoBusy||!workspaceKey;$("repository-manual").disabled=repoBusy||!workspaceKey;
  $("repository-scan").title=zh?"重新扫描仓库":"Rescan repositories";$("repository-manual").title=zh?"输入仓库路径":"Enter repository path";
+ $("repository-scan").setAttribute("aria-label",$("repository-scan").title);$("repository-manual").setAttribute("aria-label",$("repository-manual").title);
  $("repository-path").placeholder=zh?"相对工作区路径或绝对路径":"Workspace-relative or absolute path";
  $("repository-apply").textContent=zh?"选择":"Select";
 }
@@ -971,9 +1042,9 @@ async function applyRepoState(state,restore=false){
  if(changed&&!switched)renderCurrentView();if(changed||switched)updateStatus();
  return changed||switched;
 }
-async function selectRepo(candidate){
- if(!candidate||repoBusy)return;
- if(stateBusy){setTimeout(()=>selectRepo(candidate),80);return;}lockUI(true);
+async function selectRepo(candidate, requestedWorkspace=workspaceKey){
+ if(!candidate||repoBusy||workspaceKey!==requestedWorkspace)return;
+ if(stateBusy){setTimeout(()=>selectRepo(candidate,requestedWorkspace),80);return;}lockUI(true);
  try{await Promise.allSettled([...pending]);const state=await bridge("git.select",{path:candidate,workspaceKey});await applyRepoState(state);try{localStorage.setItem(rememberKey(workspaceKey),repoRoot);}catch{} $("repository-path-row").hidden=true;}
  catch(error){toast(error.message||String(error),"error");}finally{lockUI(false);}
 }
@@ -984,7 +1055,7 @@ async function syncHostState(refresh=false){
 }
 async function init() {
   setLocale(document.documentElement.lang || document.documentElement.dataset.lang);
-  $("repository-select").addEventListener("change",e=>selectRepo(e.target.value));
+  initRepoPicker();
   $("repository-manual").addEventListener("click",()=>{$("repository-path-row").hidden=!$("repository-path-row").hidden;if(!$("repository-path-row").hidden)$("repository-path").focus();});
   $("repository-apply").addEventListener("click",()=>selectRepo($("repository-path").value.trim()));
   $("repository-path").addEventListener("keydown",e=>{if(e.key==="Enter")selectRepo(e.target.value.trim());});
@@ -1011,6 +1082,7 @@ async function init() {
     appearance.onLocaleChange((next) => {
       setLocale(next);
       buildNav();
+      repoPicker();
       updateStatus();
       renderCurrentView();
     });
@@ -1018,10 +1090,8 @@ async function init() {
 
   try {
     const state = await bridge("git.state");
-    repoRoot = state.repoRoot;
-    workspace = state.workspace;
-    applyHostAppearance(state.appearance);
-    if (!applyRequestedState(state.state)) activateView("overview");
+    await applyRepoState(state,true);
+    if (!state.state) activateView("overview");
     updateStatus();
   } catch (error) {
     showBanner(error.message || String(error));

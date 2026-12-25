@@ -7,7 +7,13 @@ const selected = new Map(), cache = new Map();
 function key(p){return process.platform === "win32" ? p.toLowerCase() : p;}
 function inside(base,p){const r=path.relative(base,p);return !!p && !path.isAbsolute(r) && r!==".." && !r.startsWith(".."+path.sep);}
 async function dir(p){const real=await fs.realpath(p);if(!(await fs.stat(real)).isDirectory())throw Error("Not a directory");return real;}
-async function context(workspace){if(!workspace?.path)return null;const base=await dir(workspace.path);return {workspace,base,key:key(base)};}
+async function context(workspace,session){
+ if(!workspace?.path||typeof session?.sessionId!=="string"||!session.sessionId||typeof session.projectPath!=="string"||!session.projectPath)return null;
+ const base=await dir(workspace.path), project=await dir(session.projectPath);
+ if(key(base)!==key(project))return null;
+ const workspaceRoot=key(base);
+ return {workspace,base,workspaceRoot,sessionId:session.sessionId,key:JSON.stringify([workspaceRoot,session.sessionId])};
+}
 async function validate(ctx,candidate){
  if (!ctx || typeof candidate!=="string" || !candidate.trim())throw Error("Choose a repository");
  const root=await dir(path.resolve(ctx.base,candidate));
@@ -40,7 +46,7 @@ async function validate(ctx,candidate){
  return root;
 }
 async function discover(ctx,force){
- const old=cache.get(ctx.key);if(!force && old && Date.now()-old.at<30000)return old.promise;
+ const old=cache.get(ctx.workspaceRoot);if(!force && old && Date.now()-old.at<30000)return old.promise;
  const promise=(async()=>{
   const found=[];
   async function add(p){try{await fs.lstat(path.join(p,".git"));const root=await validate(ctx,p);if(!found.some(x=>key(x)===key(root)))found.push(root);}catch{}}
@@ -54,13 +60,13 @@ async function discover(ctx,force){
   return found.sort((a,b)=>a.localeCompare(b));
  })();
  if(cache.size>=50)cache.delete(cache.keys().next().value);
- cache.set(ctx.key,{at:Date.now(),promise});try{return await promise;}catch(e){cache.delete(ctx.key);throw e;}
+ cache.set(ctx.workspaceRoot,{at:Date.now(),promise});try{return await promise;}catch(e){cache.delete(ctx.workspaceRoot);throw e;}
 }
 async function state(ctx,force=false){
  if(!ctx)return {workspace:null,workspaceKey:null,repoRoot:null,repos:[]};
  const repos=[...await discover(ctx,force)];let root=selected.get(ctx.key);
  if(root)try{root=await dir(root);if(!inside(ctx.base,root))root=null;}catch{root=null;}
- if(!root)root=repos.find(p=>key(p)===ctx.key)||(repos.length===1?repos[0]:null);
+ if(!root)root=(repos.length===1?repos[0]:null);
  if(root){if(!repos.includes(root))repos.push(root);selected.set(ctx.key,root);}
  return {workspace:ctx.workspace,workspaceKey:ctx.key,repoRoot:root||null,repos};
 }

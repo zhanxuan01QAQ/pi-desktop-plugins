@@ -24,7 +24,7 @@
           <span class="status-meta" id="repoChip"></span>
           <button type="button" class="icon-button" id="refreshAll" aria-label="Refresh"></button>
         </div>
-        <div id="repository-picker" class="repository-picker"><select id="repository-select" aria-label="Repository"></select><button id="repository-scan" type="button" title="Refresh repositories">↻</button><button id="repository-manual" type="button" title="Choose path">…</button><div id="repository-path-row" hidden><input id="repository-path" placeholder="Repository path"/><button id="repository-apply" type="button">OK</button></div></div><nav class="segmented" id="nav" role="tablist" aria-label="Git Lens views"></nav>
+        <div id="repository-picker" class="repository-picker"><div class="repository-combo" id="repository-combo"><button id="repository-select" type="button" aria-haspopup="listbox" aria-expanded="false" aria-controls="repository-options" aria-label="Repository"><span id="repository-label"></span><span class="repository-chevron" aria-hidden="true">▾</span></button><div id="repository-options" role="listbox" aria-label="Repositories" tabindex="-1" hidden></div></div><button id="repository-scan" type="button" title="Refresh repositories">↻</button><button id="repository-manual" type="button" title="Choose path">…</button><div id="repository-path-row" hidden><input id="repository-path" placeholder="Repository path"/><button id="repository-apply" type="button">OK</button></div></div><nav class="segmented" id="nav" role="tablist" aria-label="Git Lens views"></nav>
       </header>
       <div class="banner" id="banner" hidden></div>
       <main class="content">

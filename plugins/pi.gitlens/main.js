@@ -189,9 +189,21 @@ function requireBranchName(value) {
   return name;
 }
 
+async function readRepoContext(){
+ const before=await pi.session.getActive();
+ if(!before)return null;
+ const workspace=await pi.workspace.get();
+ const after=await pi.session.getActive();
+ if(before.sessionId!==after?.sessionId||before.projectPath!==after?.projectPath)throw Error("Conversation changed. Try again.");
+ return repos.context(workspace,after);
+}
 async function getRepoContext(){
  const expected=operation.getStore();
- return repos.current(await repos.context(await pi.workspace.get()),expected?.repoRoot,expected?.workspaceKey);
+ const ctx=await readRepoContext();
+ const result=await repos.current(ctx,expected?.repoRoot,expected?.workspaceKey);
+ const latest=await readRepoContext();
+ if(latest?.key!==ctx?.key)throw Error("Conversation changed. Try again.");
+ return result;
 }
 
 function mergeCounts(nameStatus, numstat) {
@@ -520,10 +532,10 @@ async function openPanelView(view, extra = {}) {
 async function onPanelInvoke(channel,payload){
  const args=payload||{};
  if(channel==="git.state"||channel==="git.select"){
-  const ctx=await repos.context(await pi.workspace.get());
+  const ctx=await readRepoContext();
   if(channel==="git.select"&&(!ctx||ctx.key!==args.workspaceKey))throw Error("Workspace changed");
   const result=channel==="git.select"?await repos.select(ctx,args.path):await repos.state(ctx,args.refresh===true);
-  const latest=await repos.context(await pi.workspace.get());
+  const latest=await readRepoContext();
   if(latest?.key!==ctx?.key)throw Error("Workspace changed");
   return {ok:true,...result,state:panelState,appearance:await readAppearance()};
  }
